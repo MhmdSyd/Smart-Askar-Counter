@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>عدّاد الأذكار</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ============ MAIN ============ -->
+  <main id="viewMain" class="view">
+    <header class="bar">
+      <h1>عدّاد الأذكار</h1>
+      <button id="openSettings" class="iconbtn" aria-label="الإعدادات">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </header>
+
+    <section class="hero">
+      <span class="muted">المجموع الكلي</span>
+      <b id="total" class="total">0</b>
+      <button id="micBtn" class="mic" aria-label="ابدأ الاستماع">
+        <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+      <div class="level"><div id="levelBar"></div></div>
+      <span id="status" class="muted">متوقف</span>
+      <span id="heard" class="heard">&nbsp;</span>
+      <button id="fixBtn" class="fix" hidden>لم يُحتسب — اضغط للتصحيح</button>
+    </section>
+
+    <section id="cards" class="cards"></section>
+  </main>
+
+  <!-- ============ SETTINGS ============ -->
+  <section id="viewSettings" class="view" hidden>
+    <header class="bar">
+      <h1>الإعدادات</h1>
+      <button id="backBtn" class="iconbtn" aria-label="رجوع">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" transform="scale(-1 1) translate(-24 0)"/></svg>
+      </button>
+    </header>
+
+    <section class="sec"><h2>المظهر</h2>
+      <div class="seg" id="segTheme">
+        <button data-v="light">فاتح</button><button data-v="dark">داكن</button><button data-v="auto">تلقائي</button>
+      </div>
+    </section>
+
+    <section class="sec"><h2>الميكروفون</h2>
+      <div class="slider">
+        <label for="sens"><span>الحساسية</span><b id="sensV"></b></label>
+        <input id="sens" type="range" min="1" max="10" step="1">
+        <span class="hint">ارفعها إن لم يلتقط صوتك الخافت، وأخفضها إن تأثر بالضوضاء.</span>
+      </div>
+    </section>
+
+    <section class="sec"><h2>التعرّف الذكي</h2>
+      <div class="swrow"><span>التصحيح التلقائي</span>
+        <button id="swRescore" class="switch" role="switch" aria-checked="true" aria-label="التصحيح التلقائي"><i></i></button>
+      </div>
+      <div class="slider">
+        <label for="rmin"><span>الحد الأدنى للثقة (RESCORE_MIN)</span><b id="rminV"></b></label>
+        <input id="rmin" type="range" min="-4" max="0" step="0.1">
+        <span class="hint">كلما اقترب من 0 كان التصحيح أكثر صرامة.</span>
+      </div>
+      <div class="slider">
+        <label for="rmar"><span>الفارق بين أفضل خيارين (RESCORE_MARGIN)</span><b id="rmarV"></b></label>
+        <input id="rmar" type="range" min="0" max="2" step="0.1">
+        <span class="hint">كلما زاد قلّت الأخطاء وقلّ التصحيح التلقائي.</span>
+      </div>
+    </section>
+
+    <section class="sec"><h2>عرض الأذكار</h2>
+      <span>عدد الأذكار في كل صف</span>
+      <div class="seg" id="segCols"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div>
+    </section>
+
+    <section class="sec rows"><h2>البيانات</h2>
+      <button id="rowAliases" class="row"><span>التصحيحات المتعلَّمة</span><span class="end"><em id="aliasCount">0</em><i class="chev"></i></span></button>
+      <button id="rowResetOne" class="row"><span>تصفير ذكر واحد</span><span class="end"><i class="chev"></i></span></button>
+      <button id="rowResetAll" class="row danger"><span>تصفير جميع العدادات</span><span class="end"><i class="chev"></i></span></button>
+    </section>
+  </section>
+</div>
+
+<!-- bottom sheet (corrections, learned list, reset-one) -->
+<div id="sheet" class="sheet" hidden>
+  <div class="backdrop" id="sheetBackdrop"></div>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <h3 id="sheetTitle"></h3>
+    <div id="sheetBody"></div>
+    <button id="sheetClose" class="close">إغلاق</button>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
