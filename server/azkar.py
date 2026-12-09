@@ -1,27 +1,24 @@
-"""Azkar list + fuzzy matching of recognized Arabic text (with learnable aliases)."""
+"""Arabic normalisation + fuzzy matching of recognised text against an azkar list.
+
+Stateless: the client (web / Android) owns the azkar list and the learned aliases and
+sends them with every request, so users can add and remove azkar freely.
+
+`azkar` is a list of dicts: {"id": str, "text": str, "aliases": [str, ...] (optional)}.
+The JavaScript twin of this module is web/matcher.js (kept in sync by the tests).
+"""
 import os
 import re
 import json
 import difflib
 
-BASE = os.path.dirname(os.path.abspath(__file__))
-ALIASES_FILE = os.path.join(BASE, "aliases.json")
-
-# id, display text, target count
-AZKAR = [
-    {"id": "subhanallah",     "text": "سبحان الله",                    "target": 33},
-    {"id": "alhamdulillah",   "text": "الحمد لله",                      "target": 33},
-    {"id": "allahuakbar",     "text": "الله أكبر",                      "target": 34},
-    {"id": "la_ilaha",        "text": "لا إله إلا الله",                "target": 100},
-    {"id": "istighfar",       "text": "أستغفر الله",                    "target": 100},
-    {"id": "subhan_bihamdih", "text": "سبحان الله وبحمده",              "target": 100},
-    {"id": "subhan_azim",     "text": "سبحان الله العظيم",              "target": 100},
-    {"id": "hawqala",         "text": "لا حول ولا قوة إلا بالله",       "target": 100},
-    {"id": "salawat",         "text": "اللهم صل وسلم على نبينا محمد",   "target": 100},
-]
-
 _DIACRITICS = re.compile(r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]")
 THRESHOLD = 0.80
+
+
+def load_default_azkar():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "azkar.json")
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
 
 
 def strip_diacritics(text: str) -> str:
@@ -36,48 +33,24 @@ def normalize_words(text: str):
     return text.split()
 
 
-# ---------- aliases: misrecognitions the user taught the app ----------
-def _load_aliases():
-    try:
-        with open(ALIASES_FILE, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
-
-
-ALIASES = _load_aliases()
-
-
-def add_alias(zid: str, text: str):
-    norm = " ".join(normalize_words(text))
-    if not norm or zid not in {z["id"] for z in AZKAR}:
-        return False
-    lst = ALIASES.setdefault(zid, [])
-    if norm not in lst:
-        lst.append(norm)
-        with open(ALIASES_FILE, "w", encoding="utf-8") as f:
-            json.dump(ALIASES, f, ensure_ascii=False, indent=2)
-    return True
-
-
-def _entries():
-    """All phrases to look for: the zikr itself + its learned aliases."""
+def _entries(azkar):
+    """Every phrase to look for: each zikr itself + its learned aliases."""
     entries = []
-    for z in AZKAR:
-        for phrase in [z["text"]] + ALIASES.get(z["id"], []):
+    for z in azkar:
+        for phrase in [z["text"]] + list(z.get("aliases", [])):
             words = normalize_words(phrase)
             if words:
                 entries.append({"id": z["id"], "words": words, "compact": "".join(words)})
     return entries
 
 
-def scoring_variants():
+def scoring_variants(azkar):
     """Spellings of each zikr to score with the decoder (model-style spellings)."""
     out = {}
-    for z in AZKAR:
+    for z in azkar:
         v = {strip_diacritics(z["text"]), " ".join(normalize_words(z["text"]))}
-        v.update(ALIASES.get(z["id"], []))
-        out[z["id"]] = sorted(v)
+        v.update(z.get("aliases", []))
+        out[z["id"]] = sorted(x for x in v if x)
     return out
 
 
@@ -88,10 +61,10 @@ def _window_sizes(n):
     return sizes
 
 
-def match_azkar(text: str):
-    """Return list of zikr ids found in `text` (in order; repeats count separately)."""
+def match_azkar(text: str, azkar):
+    """Return the ids of the azkar found in `text`, in order (repeats count separately)."""
     words = normalize_words(text)
-    entries = _entries()
+    entries = _entries(azkar)
     found = []
     i = 0
     while i < len(words):
@@ -113,19 +86,3 @@ def match_azkar(text: str):
         else:
             i += 1
     return found
-
-
-def _save():
-    with open(ALIASES_FILE, "w", encoding="utf-8") as f:
-        json.dump(ALIASES, f, ensure_ascii=False, indent=2)
-
-
-def remove_alias(zid: str, text: str):
-    lst = ALIASES.get(zid, [])
-    if text not in lst:
-        return False
-    lst.remove(text)
-    if not lst:
-        ALIASES.pop(zid, None)
-    _save()
-    return True

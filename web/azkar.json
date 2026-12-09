@@ -1,0 +1,11 @@
+[
+  {"id": "subhanallah",     "text": "سبحان الله",                   "target": 33},
+  {"id": "alhamdulillah",   "text": "الحمد لله",                     "target": 33},
+  {"id": "allahuakbar",     "text": "الله أكبر",                     "target": 34},
+  {"id": "la_ilaha",        "text": "لا إله إلا الله",               "target": 100},
+  {"id": "istighfar",       "text": "أستغفر الله",                   "target": 100},
+  {"id": "subhan_bihamdih", "text": "سبحان الله وبحمده",             "target": 100},
+  {"id": "subhan_azim",     "text": "سبحان الله العظيم",             "target": 100},
+  {"id": "hawqala",         "text": "لا حول ولا قوة إلا بالله",      "target": 100},
+  {"id": "salawat",         "text": "اللهم صل وسلم على نبينا محمد",  "target": 100}
+]

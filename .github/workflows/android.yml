@@ -4,9 +4,9 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    paths: ["web/**", "mobile/**", ".github/workflows/android.yml"]
+    paths: ["web/**", "mobile/**", "server/download_model.py", ".github/workflows/android.yml"]
   pull_request:
-    paths: ["web/**", "mobile/**", ".github/workflows/android.yml"]
+    paths: ["web/**", "mobile/**", "server/download_model.py", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 permissions:
@@ -14,11 +14,8 @@ permissions:
 
 jobs:
   apk:
-    name: Build debug APK
+    name: Build standalone (offline) APK
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: mobile
 
     steps:
       - uses: actions/checkout@v4
@@ -34,20 +31,44 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # The speech model is bundled INTO the app, so it is downloaded at build time.
+      - name: Restore model cache
+        id: model
+        uses: actions/cache@v4
+        with:
+          path: server/models
+          key: moonshine-ar-${{ hashFiles('server/download_model.py') }}
+
+      - name: Download the Moonshine Arabic model
+        if: steps.model.outputs.cache-hit != 'true'
+        run: |
+          pip install huggingface_hub
+          python server/download_model.py
+
+      - name: Check model files
+        run: ls -lh server/models/moonshine-ar
+
       - name: Install JS dependencies
         run: npm ci
+        working-directory: mobile
 
-      - name: Create Android project (permissions + web assets)
+      - name: Create Android project (web UI + model + icons + permissions)
         run: npm run android:setup
+        working-directory: mobile
 
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build APK
-        working-directory: mobile/android
         run: ./gradlew assembleDebug --no-daemon
+        working-directory: mobile/android
 
       - name: Name the APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk azkar-counter.apk
+        working-directory: mobile
 
       - uses: actions/upload-artifact@v4
         with:

@@ -1,52 +1,53 @@
 import os
 import sys
-import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import azkar  # noqa: E402
 
+AZKAR = azkar.load_default_azkar()
+
 
 class MatchTests(unittest.TestCase):
     def test_single_zikr(self):
-        self.assertEqual(azkar.match_azkar("سبحان الله"), ["subhanallah"])
+        self.assertEqual(azkar.match_azkar("سبحان الله", AZKAR), ["subhanallah"])
 
     def test_repeats_are_counted(self):
-        self.assertEqual(azkar.match_azkar("سبحان الله سبحان الله سبحان الله"), ["subhanallah"] * 3)
+        self.assertEqual(azkar.match_azkar("سبحان الله سبحان الله سبحان الله", AZKAR), ["subhanallah"] * 3)
 
     def test_longer_phrase_wins(self):
-        self.assertEqual(azkar.match_azkar("سُبْحَانَ اللَّهِ وَبِحَمْدِهِ"), ["subhan_bihamdih"])
-        self.assertEqual(azkar.match_azkar("سبحان الله العظيم"), ["subhan_azim"])
+        self.assertEqual(azkar.match_azkar("سُبْحَانَ اللَّهِ وَبِحَمْدِهِ", AZKAR), ["subhan_bihamdih"])
+        self.assertEqual(azkar.match_azkar("سبحان الله العظيم", AZKAR), ["subhan_azim"])
 
     def test_spelling_variants(self):
-        self.assertEqual(azkar.match_azkar("لا اله الا الله"), ["la_ilaha"])
-        self.assertEqual(azkar.match_azkar("لاحول ولا قوة الا بالله"), ["hawqala"])
+        self.assertEqual(azkar.match_azkar("لا اله الا الله", AZKAR), ["la_ilaha"])
+        self.assertEqual(azkar.match_azkar("لاحول ولا قوة الا بالله", AZKAR), ["hawqala"])
 
     def test_unrelated_text(self):
-        self.assertEqual(azkar.match_azkar("مرحبا كيف حالك"), [])
+        self.assertEqual(azkar.match_azkar("مرحبا كيف حالك", AZKAR), [])
 
+    def test_custom_zikr_and_removal(self):
+        custom = AZKAR + [{"id": "c_1", "text": "ربنا آتنا في الدنيا حسنة"}]
+        self.assertEqual(azkar.match_azkar("ربنا اتنا في الدنيا حسنه", custom), ["c_1"])
+        self.assertEqual(azkar.match_azkar("ربنا اتنا في الدنيا حسنه", AZKAR), [])
 
-class AliasTests(unittest.TestCase):
-    def setUp(self):
-        self._file, self._aliases = azkar.ALIASES_FILE, dict(azkar.ALIASES)
-        azkar.ALIASES_FILE = os.path.join(tempfile.mkdtemp(), "aliases.json")
-        azkar.ALIASES.clear()
-
-    def tearDown(self):
-        azkar.ALIASES_FILE = self._file
-        azkar.ALIASES.clear()
-        azkar.ALIASES.update(self._aliases)
-
-    def test_learn_and_forget(self):
+    def test_aliases(self):
         text = "كلام غير مفهوم"
-        self.assertEqual(azkar.match_azkar(text), [])
-        self.assertTrue(azkar.add_alias("istighfar", text))
-        self.assertEqual(azkar.match_azkar(text), ["istighfar"])
-        self.assertTrue(azkar.remove_alias("istighfar", " ".join(azkar.normalize_words(text))))
-        self.assertEqual(azkar.match_azkar(text), [])
+        self.assertEqual(azkar.match_azkar(text, AZKAR), [])
+        learned = [dict(z, aliases=["كلام غير مفهوم"] if z["id"] == "istighfar" else []) for z in AZKAR]
+        self.assertEqual(azkar.match_azkar(text, learned), ["istighfar"])
 
-    def test_unknown_id_is_rejected(self):
-        self.assertFalse(azkar.add_alias("nope", "سبحان الله"))
+
+class PayloadTests(unittest.TestCase):
+    def test_roundtrip(self):
+        import json
+        sys.modules.setdefault("asr", type(sys)("asr")).Recognizer = object
+        import main
+        meta = json.dumps({"azkar": [{"id": "a", "text": "سبحان الله"}]}, ensure_ascii=False).encode()
+        body = len(meta).to_bytes(4, "big") + meta + b"\x01\x02\x03\x04"
+        z, pcm = main.parse_payload(body)
+        self.assertEqual(z[0]["id"], "a")
+        self.assertEqual(pcm, b"\x01\x02\x03\x04")
 
 
 if __name__ == "__main__":

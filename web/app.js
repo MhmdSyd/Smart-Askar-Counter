@@ -4,24 +4,32 @@ const SILENCE_MS = 300;
 const MIN_SPEECH_MS = 250;
 const PREROLL = Math.round(0.3 * TARGET_RATE);
 const $ = (s) => document.querySelector(s);
+const LOCAL = window.AZKAR_ENGINE === 'local';       // Android app / offline build
 
-// ================= State =================
+// ================= State (everything lives on the device) =================
 const DEFAULTS = { theme: 'auto', sens: 5, rescore: true, rmin: -2, rmar: 0.7, cols: 2, server: '' };
-let settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('azkar_settings') || '{}') };
-let counts = JSON.parse(localStorage.getItem('azkar_counts') || '{}');
-let azkar = [];
+const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
+let settings = { ...DEFAULTS, ...read('azkar_settings', {}) };
+let counts = read('azkar_counts', {});
+let azkar = read('azkar_list', []);            // [{id, text, target}] — the user's own list
+let aliases = read('azkar_aliases', {});        // {id: [model spellings the user taught]}
 let lastMiss = null;
 
-const api = (p) => (settings.server || '').replace(/\/+$/, '') + p;
 const saveSettings = () => localStorage.setItem('azkar_settings', JSON.stringify(settings));
 const saveCounts = () => localStorage.setItem('azkar_counts', JSON.stringify(counts));
+const saveAzkar = () => localStorage.setItem('azkar_list', JSON.stringify(azkar));
+const saveAliases = () => localStorage.setItem('azkar_aliases', JSON.stringify(aliases));
 const zname = (id) => (azkar.find((z) => z.id === id) || {}).text || id;
+const normKey = (t) => AzkarMatcher.normalizeWords(t).join(' ');
+
+const engine = LOCAL
+  ? new AzkarEngine.LocalEngine()
+  : new AzkarEngine.RemoteEngine({ getBase: () => settings.server || '' });
 
 // ================= Theme =================
 const mq = matchMedia('(prefers-color-scheme: light)');
 function applyTheme() {
-  const t = settings.theme === 'auto' ? (mq.matches ? 'light' : 'dark') : settings.theme;
-  document.documentElement.dataset.theme = t;
+  document.documentElement.dataset.theme = settings.theme === 'auto' ? (mq.matches ? 'light' : 'dark') : settings.theme;
 }
 mq.addEventListener('change', applyTheme);
 
@@ -31,14 +39,16 @@ function renderCards() {
   wrap.className = 'cards cols-' + settings.cols;
   wrap.style.setProperty('--cols', settings.cols);
   wrap.innerHTML = '';
+  $('#azkarCount').textContent = azkar.length;
   if (!azkar.length) {
-    wrap.innerHTML = '<div class="empty" style="grid-column:1/-1;text-align:center">تعذّر الاتصال بالخادم — اضبط العنوان من الإعدادات.</div>';
+    wrap.innerHTML = `<div class="empty" style="grid-column:1/-1;text-align:center">${
+      LOCAL || settings.server ? 'لا توجد أذكار. أضف ذكراً من الإعدادات ← إدارة الأذكار.' : 'تعذّر تحميل قائمة الأذكار.'}</div>`;
     updateTotal(); return;
   }
   for (const z of azkar) {
     const b = document.createElement('button');
     b.className = 'card'; b.id = 'card-' + z.id;
-    b.innerHTML = `<span class="name"></span><span class="num"><b>0</b><small>/ ${z.target}</small></span><span class="bar2"><i></i></span>`;
+    b.innerHTML = '<span class="name"></span><span class="num"><b>0</b><small></small></span><span class="bar2"><i></i></span>';
     b.querySelector('.name').textContent = z.text;
     b.onclick = () => increment(z.id);
     wrap.appendChild(b);
@@ -48,24 +58,24 @@ function renderCards() {
 }
 
 function updateCard(z) {
-  const el = $('#card-' + z.id); if (!el) return;
+  const el = document.getElementById('card-' + z.id); if (!el) return;
   const c = counts[z.id] || 0;
   el.querySelector('b').textContent = c;
+  el.querySelector('small').textContent = '/ ' + z.target;
   el.querySelector('.bar2 i').style.width = Math.min(100, (c / z.target) * 100) + '%';
   el.classList.toggle('done', c >= z.target);
   el.setAttribute('aria-label', `${z.text}، ${c} من ${z.target}`);
 }
 
 function updateTotal() {
-  const sum = azkar.reduce((a, z) => a + (counts[z.id] || 0), 0);
-  $('#total').textContent = sum.toLocaleString('en-US');
+  $('#total').textContent = azkar.reduce((a, z) => a + (counts[z.id] || 0), 0).toLocaleString('en-US');
 }
 
 function increment(id) {
   const z = azkar.find((a) => a.id === id); if (!z) return;
   const before = counts[id] || 0;
   counts[id] = before + 1; saveCounts(); updateCard(z); updateTotal();
-  const el = $('#card-' + id);
+  const el = document.getElementById('card-' + id);
   el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 350);
   if (before + 1 === z.target && navigator.vibrate) navigator.vibrate([120, 60, 120]);
 }
@@ -91,18 +101,79 @@ function optButton(label, small, onclick) {
 }
 
 // ---- correct the last unmatched utterance (teaches the app)
+function addAlias(id, text) {
+  const k = normKey(text); if (!k) return;
+  (aliases[id] = aliases[id] || []);
+  if (!aliases[id].includes(k)) aliases[id].push(k);
+  saveAliases();
+}
 $('#fixBtn').onclick = () => {
   if (!lastMiss) return;
   openSheet('ما الذكر الذي قلته؟', (body) => {
     const p = document.createElement('div'); p.className = 'empty'; p.textContent = 'سمعتُ: ' + lastMiss;
     body.appendChild(p);
-    for (const z of azkar) body.appendChild(optButton(z.text, '', async () => {
-      await fetch(api('/api/alias'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: z.id, text: lastMiss }) });
-      increment(z.id); lastMiss = null; $('#fixBtn').hidden = true; closeSheet();
+    for (const z of azkar) body.appendChild(optButton(z.text, '', () => {
+      addAlias(z.id, lastMiss); increment(z.id); lastMiss = null; $('#fixBtn').hidden = true; closeSheet();
     }));
   });
 };
+
+// ================= Manage azkar (add / remove / targets) =================
+function addZikr(text, target) {
+  const k = normKey(text);
+  if (!k) return 'اكتب الذكر بحروف عربية.';
+  if (azkar.some((z) => normKey(z.text) === k)) return 'هذا الذكر موجود بالفعل.';
+  azkar.push({ id: 'c_' + Date.now().toString(36), text: text.trim(), target: Math.max(1, Math.round(target) || 33) });
+  saveAzkar(); renderCards();
+  return '';
+}
+
+function removeZikr(z) {
+  if (!confirm(`حذف «${z.text}»؟ سيُحذف عدّه أيضاً.`)) return;
+  azkar = azkar.filter((a) => a.id !== z.id);
+  delete counts[z.id]; delete aliases[z.id];
+  saveAzkar(); saveCounts(); saveAliases(); renderCards(); openAzkarManager();
+}
+
+async function defaultAzkar() {
+  return (await fetch('azkar.json')).json();
+}
+
+function openAzkarManager() {
+  openSheet('إدارة الأذكار', (body) => {
+    const box = document.createElement('div'); box.className = 'addbox';
+    box.innerHTML = `
+      <input class="field" id="newText" placeholder="اكتب الذكر الجديد بالعربية" autocomplete="off" aria-label="نص الذكر">
+      <div class="line"><label for="newTarget">العدد المستهدف</label>
+        <input class="field num" id="newTarget" type="number" min="1" value="33" inputmode="numeric">
+        <button class="primary" id="newAdd" style="flex:1">إضافة</button></div>
+      <div class="err" id="newErr"></div>
+      <div class="hint">الأذكار الأطول (كلمتان فأكثر) يتعرّف عليها النموذج بدقة أكبر من الكلمة الواحدة.</div>`;
+    body.appendChild(box);
+    box.querySelector('#newAdd').onclick = () => {
+      const err = addZikr(box.querySelector('#newText').value, +box.querySelector('#newTarget').value);
+      if (err) box.querySelector('#newErr').textContent = err; else openAzkarManager();
+    };
+    for (const z of azkar) {
+      const row = document.createElement('div'); row.className = 'mrow';
+      row.innerHTML = '<span class="nm"></span><input class="field num" type="number" min="1" inputmode="numeric"><button class="opt del">حذف</button>';
+      row.querySelector('.nm').textContent = z.text;
+      const t = row.querySelector('input'); t.value = z.target; t.setAttribute('aria-label', 'العدد المستهدف لـ ' + z.text);
+      t.onchange = () => { z.target = Math.max(1, Math.round(+t.value) || z.target); t.value = z.target; saveAzkar(); updateCard(z); };
+      const d = row.querySelector('.del'); d.setAttribute('aria-label', 'حذف ' + z.text); d.onclick = () => removeZikr(z);
+      body.appendChild(row);
+    }
+    const restore = optButton('استعادة الأذكار الافتراضية', '', async () => {
+      if (!confirm('سيتم استبدال القائمة بالأذكار الافتراضية وحذف أذكارك المضافة. متابعة؟')) return;
+      try { azkar = await defaultAzkar(); } catch (e) { return; }
+      const ids = new Set(azkar.map((z) => z.id));
+      for (const id of Object.keys(counts)) if (!ids.has(id)) delete counts[id];
+      for (const id of Object.keys(aliases)) if (!ids.has(id)) delete aliases[id];
+      saveAzkar(); saveCounts(); saveAliases(); renderCards(); openAzkarManager();
+    });
+    body.appendChild(restore);
+  });
+}
 
 // ================= Settings =================
 function syncSettingsUI() {
@@ -115,6 +186,8 @@ function syncSettingsUI() {
   $('#rmar').value = settings.rmar; $('#rmarV').textContent = (+settings.rmar).toFixed(1);
   $('#swRescore').setAttribute('aria-checked', String(settings.rescore));
   for (const id of ['rmin', 'rmar']) $('#' + id).disabled = !settings.rescore;
+  $('#aliasCount').textContent = Object.values(aliases).reduce((a, l) => a + l.length, 0);
+  $('#azkarCount').textContent = azkar.length;
 }
 
 function set(key, val) { settings[key] = val; saveSettings(); syncSettingsUI(); }
@@ -124,10 +197,16 @@ $('#segCols').onclick = (e) => { const v = e.target.dataset.v; if (v) { set('col
 $('#sens').oninput = (e) => set('sens', +e.target.value);
 $('#rmin').oninput = (e) => set('rmin', +e.target.value);
 $('#rmar').oninput = (e) => set('rmar', +e.target.value);
-$('#server').onchange = (e) => { set('server', e.target.value.trim()); loadAzkar(); };
-$('#serverTest').onclick = () => loadAzkar();
 $('#swRescore').onclick = () => set('rescore', !settings.rescore);
+$('#secServer').hidden = LOCAL;                       // the offline app has no server
+$('#server').onchange = (e) => { set('server', e.target.value.trim()); testServer(); };
+$('#serverTest').onclick = () => testServer();
+async function testServer() {
+  try { const r = await fetch((settings.server || '').replace(/\/+$/, '') + '/azkar.json'); $('#serverStatus').textContent = r.ok ? 'متصل ✓' : 'تعذّر الاتصال'; }
+  catch (e) { $('#serverStatus').textContent = 'تعذّر الاتصال'; }
+}
 
+$('#rowAzkar').onclick = openAzkarManager;
 $('#rowResetAll').onclick = () => {
   if (!confirm('تصفير جميع العدادات؟')) return;
   counts = {}; saveCounts(); azkar.forEach(updateCard); updateTotal();
@@ -138,49 +217,39 @@ $('#rowResetOne').onclick = () => openSheet('تصفير أي ذكر؟', (body) =
   }));
 });
 
-async function loadAliases() {
-  let data = {};
-  try { data = await (await fetch(api('/api/aliases'))).json(); } catch (e) { /* server offline */ }
-  $('#aliasCount').textContent = Object.values(data).reduce((a, l) => a + l.length, 0);
-  return data;
-}
-$('#rowAliases').onclick = async () => {
-  const render = async () => {
-    const data = await loadAliases();
-    openSheet('التصحيحات المتعلَّمة', (body) => {
-      const items = Object.entries(data).flatMap(([id, l]) => l.map((t) => [id, t]));
-      if (!items.length) { body.innerHTML = '<div class="empty">لا توجد تصحيحات بعد.</div>'; return; }
-      for (const [id, t] of items) {
-        const row = document.createElement('div');
-        row.style.cssText = 'display:flex;gap:8px;align-items:center';
-        const info = optButton(t, '→ ' + zname(id), () => {}); info.style.flex = '1'; info.style.cursor = 'default';
-        const del = document.createElement('button');
-        del.className = 'opt del'; del.textContent = 'حذف'; del.setAttribute('aria-label', 'حذف التصحيح ' + t);
-        del.onclick = async () => {
-          await fetch(api('/api/alias/delete'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id, text: t }) });
-          render();
-        };
-        row.append(info, del); body.appendChild(row);
-      }
-    });
-  };
-  render();
+$('#rowAliases').onclick = function showAliases() {
+  openSheet('التصحيحات المتعلَّمة', (body) => {
+    const items = Object.entries(aliases).flatMap(([id, l]) => l.map((t) => [id, t]));
+    if (!items.length) { body.innerHTML = '<div class="empty">لا توجد تصحيحات بعد.</div>'; return; }
+    for (const [id, t] of items) {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;gap:8px;align-items:center';
+      const info = optButton(t, '→ ' + zname(id), () => {}); info.style.flex = '1'; info.style.cursor = 'default';
+      const del = document.createElement('button');
+      del.className = 'opt del'; del.textContent = 'حذف'; del.setAttribute('aria-label', 'حذف التصحيح ' + t);
+      del.onclick = () => {
+        aliases[id] = aliases[id].filter((x) => x !== t);
+        if (!aliases[id].length) delete aliases[id];
+        saveAliases(); syncSettingsUI(); showAliases();
+      };
+      row.append(info, del); body.appendChild(row);
+    }
+  });
 };
 
 // ================= Navigation (hash, so Android back works) =================
 function route() {
   const s = location.hash === '#settings';
   $('#viewMain').hidden = s; $('#viewSettings').hidden = !s;
-  if (s) { syncSettingsUI(); loadAliases(); }
+  if (s) syncSettingsUI();
   window.scrollTo(0, 0);
 }
 $('#openSettings').onclick = () => { location.hash = 'settings'; };
 $('#backBtn').onclick = () => { location.hash = ''; };
-addEventListener('hashchange', route);
+addEventListener('hashchange', () => { closeSheet(); route(); });
 
 // ================= Audio capture + VAD =================
-let ctx, stream, node, listening = false;
+let ctx, stream, node, listening = false, engineReady = false;
 let resAcc = 0, resCnt = 0, resPhase = 0;
 let speaking = false, buf = [], bufLen = 0, silenceMs = 0;
 let preroll = [], prerollLen = 0, smoothLevel = 0;
@@ -232,7 +301,7 @@ function flush() {
   enqueue(pcm);
 }
 
-// ================= Sending =================
+// ================= Recognition queue =================
 let queue = Promise.resolve(), pending = 0;
 function enqueue(pcm) {
   pending++; setStatus('جارٍ التعرّف…');
@@ -242,21 +311,19 @@ function enqueue(pcm) {
 }
 
 async function send(pcm) {
-  const q = new URLSearchParams({ rescore: settings.rescore ? 1 : 0, rmin: settings.rmin, rmar: settings.rmar });
   try {
-    const r = await fetch(api('/api/transcribe?' + q), { method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream' }, body: pcm.buffer });
-    const data = await r.json();
+    const data = await engine.recognize(pcm, { azkar, aliases, rescore: settings.rescore, rmin: settings.rmin, rmar: settings.rmar });
     $('#heard').textContent = data.text || '\u00a0';
     lastMiss = data.text && !data.matches.length ? data.text : null;
     $('#fixBtn').hidden = !lastMiss;
     for (const id of data.matches) increment(id);
-  } catch (e) { console.error(e); setStatus('خطأ في الاتصال بالخادم'); }
+  } catch (e) { console.error(e); setStatus(LOCAL ? 'خطأ في التعرّف' : 'خطأ في الاتصال بالخادم'); }
 }
 const setStatus = (t) => { $('#status').textContent = t; };
 
 // ================= Mic start/stop =================
 async function startListening() {
+  if (!engineReady) return;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: true } });
@@ -281,21 +348,15 @@ function stopListening() {
 }
 $('#micBtn').onclick = () => (listening ? stopListening() : startListening());
 
-// ================= Load the azkar list (cached for offline start) =================
-async function loadAzkar() {
-  let ok = true;
-  try {
-    const r = await fetch(api('/api/azkar'));
-    azkar = await r.json();
-    localStorage.setItem('azkar_list', JSON.stringify(azkar));
-  } catch (e) {
-    ok = false;
-    azkar = JSON.parse(localStorage.getItem('azkar_list') || '[]');
-  }
-  $('#serverStatus').textContent = ok ? 'متصل ✓' : 'تعذّر الاتصال';
-  renderCards();
-}
-
 // ================= Init =================
-applyTheme(); syncSettingsUI(); route();
-loadAzkar();
+async function start() {
+  applyTheme(); syncSettingsUI(); route();
+  if (!azkar.length) {                                   // first launch: start from the default list
+    try { azkar = await defaultAzkar(); saveAzkar(); } catch (e) { /* offline server */ }
+  }
+  renderCards();
+  $('#micBtn').disabled = true; setStatus('جارٍ تحميل النموذج…');
+  try { await engine.init(); engineReady = true; $('#micBtn').disabled = false; setStatus('متوقف'); }
+  catch (e) { console.error(e); setStatus('تعذّر تحميل نموذج التعرّف'); }
+}
+start();

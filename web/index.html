@@ -6,6 +6,7 @@
   <title>عدّاد الأذكار</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -14,7 +15,7 @@
   <!-- ============ MAIN ============ -->
   <main id="viewMain" class="view">
     <header class="bar">
-      <h1>عدّاد الأذكار</h1>
+      <h1><img class="logo" src="icon-192.png" alt="" width="34" height="34">عدّاد الأذكار</h1>
       <button id="openSettings" class="iconbtn" aria-label="الإعدادات">
         <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
       </button>
@@ -79,7 +80,7 @@
       <div class="seg" id="segCols"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div>
     </section>
 
-    <section class="sec"><h2>الخادم</h2>
+    <section class="sec" id="secServer"><h2>الخادم</h2>
       <div class="slider">
         <label for="server"><span>عنوان الخادم</span></label>
         <input id="server" class="text" type="url" inputmode="url" dir="ltr" placeholder="http://192.168.1.10:8000" autocomplete="off">
@@ -89,6 +90,7 @@
     </section>
 
     <section class="sec rows"><h2>البيانات</h2>
+      <button id="rowAzkar" class="row"><span>إدارة الأذكار (إضافة / حذف)</span><span class="end"><em id="azkarCount">0</em><i class="chev"></i></span></button>
       <button id="rowAliases" class="row"><span>التصحيحات المتعلَّمة</span><span class="end"><em id="aliasCount">0</em><i class="chev"></i></span></button>
       <button id="rowResetOne" class="row"><span>تصفير ذكر واحد</span><span class="end"><i class="chev"></i></span></button>
       <button id="rowResetAll" class="row danger"><span>تصفير جميع العدادات</span><span class="end"><i class="chev"></i></span></button>
@@ -106,6 +108,9 @@
   </div>
 </div>
 
+<script src="config.js"></script>
+<script src="matcher.js"></script>
+<script src="engine.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,12 +1,5 @@
 {
   "appId": "com.azkar.counter",
   "appName": "عدّاد الأذكار",
-  "webDir": "../web",
-  "server": {
-    "androidScheme": "http",
-    "cleartext": true
-  },
-  "android": {
-    "allowMixedContent": true
-  }
+  "webDir": "www"
 }

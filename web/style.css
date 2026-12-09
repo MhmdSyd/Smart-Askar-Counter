@@ -91,3 +91,17 @@ em { font-style:normal; }
 .empty { color:var(--muted); padding:8px 0; }
 
 .slider input.text { height:44px; padding:0 12px; border:1px solid var(--line); border-radius:12px; background:var(--card2); color:var(--text); font:inherit; }
+
+.bar h1 { display:flex; align-items:center; gap:10px; }
+.logo { border-radius:9px; display:block; }
+.field { width:100%; height:46px; padding:0 12px; border:1px solid var(--line); border-radius:12px; background:var(--card2); color:var(--text); font:inherit; }
+.field.num { width:84px; height:40px; text-align:center; padding:0 6px; }
+.addbox { display:flex; flex-direction:column; gap:8px; padding:12px; border:1px dashed var(--acc); border-radius:14px; }
+.addbox .line { display:flex; gap:8px; align-items:center; }
+.addbox .line label { color:var(--muted); font-size:14px; white-space:nowrap; }
+.primary { min-height:46px; border:0; border-radius:12px; background:var(--acc); color:var(--onacc); font-weight:700; }
+.err { color:var(--danger); font-size:13px; min-height:18px; }
+.mrow { display:flex; gap:8px; align-items:center; padding:8px 12px; border:1px solid var(--line); border-radius:14px; background:var(--card2); }
+.mrow .nm { flex:1; line-height:1.5; }
+.mrow .field.num { background:var(--card); }
+.mic:disabled { opacity:.5; cursor:default; }
