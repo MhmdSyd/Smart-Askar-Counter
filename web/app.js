@@ -8,7 +8,7 @@ const $ = (s) => document.querySelector(s);
 const LOCAL = window.AZKAR_ENGINE === 'local';       // Android app / offline build
 
 // ================= State (everything lives on the device) =================
-const DEFAULTS = { theme: 'auto', sens: 5, rescore: true, rmin: -2, rmar: 0.7, cols: 2, server: '' };
+const DEFAULTS = { theme: 'auto', sens: 5, rescore: true, rmin: -2, rmar: 0.7, cols: 2, server: '', keepAwake: true };
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
 let settings = { ...DEFAULTS, ...read('azkar_settings', {}) };
 let counts = read('azkar_counts', {});
@@ -17,10 +17,15 @@ let aliases = read('azkar_aliases', {});        // {id: [model spellings the use
 let lastMiss = null;
 let lastCountAt = Date.now(), idleTimer = null;
 
-const saveSettings = () => localStorage.setItem('azkar_settings', JSON.stringify(settings));
-const saveCounts = () => localStorage.setItem('azkar_counts', JSON.stringify(counts));
-const saveAzkar = () => localStorage.setItem('azkar_list', JSON.stringify(azkar));
-const saveAliases = () => localStorage.setItem('azkar_aliases', JSON.stringify(aliases));
+// True on a brand-new install (nothing stored yet) — the moment to offer restoring the phone's backup file.
+const FRESH = (() => { try { return localStorage.getItem('azkar_list') === null && localStorage.getItem('azkar_counts') === null; } catch (e) { return false; } })();
+let backupReady = false;           // automatic backup stays off until the restore question was answered
+const snapshotState = () => ({ azkar, counts, aliases, settings });
+const touch = () => { if (backupReady) AzkarBackup.scheduleAutoSave(snapshotState); };
+const saveSettings = () => { localStorage.setItem('azkar_settings', JSON.stringify(settings)); touch(); };
+const saveCounts = () => { localStorage.setItem('azkar_counts', JSON.stringify(counts)); touch(); };
+const saveAzkar = () => { localStorage.setItem('azkar_list', JSON.stringify(azkar)); touch(); };
+const saveAliases = () => { localStorage.setItem('azkar_aliases', JSON.stringify(aliases)); touch(); };
 const zname = (id) => (azkar.find((z) => z.id === id) || {}).text || id;
 const normKey = (t) => AzkarMatcher.normalizeWords(t).join(' ');
 
@@ -188,6 +193,10 @@ function syncSettingsUI() {
   $('#rmin').value = settings.rmin; $('#rminV').textContent = (+settings.rmin).toFixed(1);
   $('#rmar').value = settings.rmar; $('#rmarV').textContent = (+settings.rmar).toFixed(1);
   $('#swRescore').setAttribute('aria-checked', String(settings.rescore));
+  $('#swKeepAwake').setAttribute('aria-checked', String(settings.keepAwake));
+  $('#keepAwakeHint').textContent = settings.keepAwake
+    ? 'الشاشة لا تنطفئ طالما الميكروفون يعمل. يتوقف الميكروفون تلقائياً بعد دقيقة بلا أذكار.'
+    : 'يمكن للشاشة أن تنطفئ، ويستمر الميكروفون في الالتقاط والعدّ حتى يتوقف تلقائياً بعد دقيقة بلا أذكار.';
   for (const id of ['rmin', 'rmar']) $('#' + id).disabled = !settings.rescore;
   $('#aliasCount').textContent = Object.values(aliases).reduce((a, l) => a + l.length, 0);
   $('#azkarCount').textContent = azkar.length;
@@ -201,6 +210,7 @@ $('#sens').oninput = (e) => set('sens', +e.target.value);
 $('#rmin').oninput = (e) => set('rmin', +e.target.value);
 $('#rmar').oninput = (e) => set('rmar', +e.target.value);
 $('#swRescore').onclick = () => set('rescore', !settings.rescore);
+$('#swKeepAwake').onclick = () => { set('keepAwake', !settings.keepAwake); if (listening) AzkarAwake.setKeepScreenOn(settings.keepAwake); };
 $('#secServer').hidden = LOCAL;                       // the offline app has no server
 $('#server').onchange = (e) => { set('server', e.target.value.trim()); testServer(); };
 $('#serverTest').onclick = () => testServer();
@@ -240,6 +250,67 @@ $('#rowAliases').onclick = function showAliases() {
   });
 };
 
+// ================= Backup: automatic file, export, import =================
+function applySnapshot(p) {
+  azkar = p.azkar; counts = p.counts; aliases = p.aliases;
+  const s = {};
+  for (const k of Object.keys(DEFAULTS)) if (typeof p.settings[k] === typeof DEFAULTS[k]) s[k] = p.settings[k];
+  if (!['auto', 'light', 'dark'].includes(s.theme)) delete s.theme;
+  if (![1, 2, 3].includes(s.cols)) delete s.cols;
+  if (!(s.sens >= 1 && s.sens <= 10)) delete s.sens;
+  settings = { ...DEFAULTS, ...s };
+  saveSettings(); saveCounts(); saveAzkar(); saveAliases();
+  applyTheme(); syncSettingsUI(); renderCards();
+}
+
+const backupMsg = (t) => { $('#backupMsg').textContent = t || ''; };
+const describe = (p) => { const s = AzkarBackup.summary(p); return `${s.azkar} ذكراً، ومجموع العدّ ${s.total.toLocaleString('en-US')}`; };
+
+// Parse + ask + apply. `source` is only used in the question text.
+function restoreText(text, source) {
+  let p;
+  try { p = AzkarBackup.parseSnapshot(text); } catch (e) { backupMsg(e.userMessage || 'تعذّرت قراءة النسخة الاحتياطية.'); return false; }
+  if (!confirm(`${source}: ${describe(p)}.\nسيتم استبدال بياناتك الحالية بها. متابعة؟`)) return false;
+  applySnapshot(p);
+  backupMsg('تمت الاستعادة: ' + describe(p));
+  return true;
+}
+
+if (AzkarBackup.isNative()) {
+  $('#backupHint').innerHTML = 'تُحفظ نسخة تلقائياً بعد كل تغيير في المسار: <bdi dir="ltr"></bdi><br>للانتقال إلى جوال آخر استخدم التصدير ثم الاستيراد.';
+  $('#backupHint bdi').textContent = AzkarBackup.AUTO_PATH_LABEL;
+} else $('#backupHint').textContent = 'صدّر بياناتك إلى ملف ثم استوردها على أي جهاز آخر.';
+$('#rowRestoreAuto').hidden = !AzkarBackup.isNative();
+
+$('#rowExport').onclick = async () => {
+  try { backupMsg(await AzkarBackup.exportFile(AzkarBackup.buildSnapshot(snapshotState()))); }
+  catch (e) { backupMsg(/cancel/i.test(String(e && e.message)) ? '' : 'تعذّر التصدير: ' + ((e && e.message) || e)); }
+};
+$('#rowImport').onclick = () => $('#importFile').click();
+$('#importFile').onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try { restoreText(await AzkarBackup.readFileText(f), 'الملف «' + f.name + '»'); }
+  catch (err) { backupMsg(err.message); }
+};
+$('#rowRestoreAuto').onclick = async () => {
+  const text = await AzkarBackup.readAuto();
+  if (!text) { backupMsg('لا توجد نسخة تلقائية يمكن قراءتها على هذا الجوال.'); return; }
+  restoreText(text, 'النسخة التلقائية');
+};
+document.addEventListener('visibilitychange', () => { if (document.hidden) AzkarBackup.flushAutoSave(); });
+addEventListener('pagehide', () => AzkarBackup.flushAutoSave());
+
+// First launch after an (re)install: offer the backup file that is still on the phone.
+async function initBackup() {
+  let declined = false;
+  if (FRESH && AzkarBackup.isNative()) {
+    const text = await AzkarBackup.readAuto();
+    if (text) declined = !restoreText(text, 'وُجدت نسخة احتياطية على هذا الجوال');
+  }
+  return declined;
+}
+
 // ================= Navigation (hash, so Android back works) =================
 function route() {
   const s = location.hash === '#settings';
@@ -274,6 +345,7 @@ function pushPreroll(c) {
 }
 
 function onChunk(raw) {
+  checkIdle(); if (!listening) return;
   const c = resample(raw); if (!c.length) return;
   let sum = 0; for (let i = 0; i < c.length; i++) sum += c[i] * c[i];
   const rms = Math.sqrt(sum / c.length);
@@ -333,6 +405,7 @@ async function startListening() {
   } catch (e) { setStatus('تعذّر الوصول للميكروفون — اسمح بالإذن'); return; }
   ctx = new AudioContext();
   await ctx.audioWorklet.addModule('worklet.js');
+  ctx.onstatechange = () => { if (listening && ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {}); };
   const src = ctx.createMediaStreamSource(stream);
   node = new AudioWorkletNode(ctx, 'capture');
   node.port.onmessage = (e) => onChunk(e.data);
@@ -340,20 +413,24 @@ async function startListening() {
   src.connect(node); node.connect(mute); mute.connect(ctx.destination);
   listening = true; $('#micBtn').classList.add('on'); $('#micBtn').setAttribute('aria-label', 'إيقاف الاستماع');
   setStatus('جاهز — تحدّث');
-  // Auto-stop: if no new dhikr is counted for IDLE_STOP_MS, turn the mic off.
-  // Waits while a recognition is still running, since it may still add a count.
+  // Auto-stop: if no new dhikr is counted for IDLE_STOP_MS, turn the mic off (see checkIdle).
   lastCountAt = Date.now();
   clearInterval(idleTimer);
-  idleTimer = setInterval(() => {
-    if (!listening || pending > 0) return;
-    if (Date.now() - lastCountAt >= IDLE_STOP_MS) {
-      stopListening(); setStatus('توقف الميكروفون تلقائياً — لا يوجد ذكر جديد');
-    }
-  }, 1000);
+  idleTimer = setInterval(checkIdle, 1000);
+  AzkarAwake.begin(settings.keepAwake);                  // foreground service + wake lock (+ keep screen on if the setting is ON)
+}
+
+// Turns the mic off when the total count hasn't grown for IDLE_STOP_MS. Waits while a recognition is still
+// running, since it may still add a count. It is called from a timer, from every audio chunk and when the app
+// comes back to the front, because timers can be slowed down by Android while the screen is off.
+function checkIdle() {
+  if (!listening || pending > 0) return;
+  if (Date.now() - lastCountAt >= IDLE_STOP_MS) { stopListening(); setStatus('توقف الميكروفون تلقائياً'); }
 }
 
 function stopListening() {
   clearInterval(idleTimer); idleTimer = null;
+  AzkarAwake.end();
   listening = false; speaking = false; buf = []; bufLen = 0; preroll = []; prerollLen = 0;
   if (stream) stream.getTracks().forEach((t) => t.stop());
   if (ctx) ctx.close();
@@ -361,14 +438,23 @@ function stopListening() {
   $('#levelBar').style.width = '0'; setStatus('متوقف');
 }
 $('#micBtn').onclick = () => (listening ? stopListening() : startListening());
+AzkarAwake.onStopRequested(() => { if (listening) { stopListening(); setStatus('أُوقف الميكروفون من الإشعار'); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !listening) return;
+  checkIdle();
+  if (listening && ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
+});
 
 // ================= Init =================
 async function start() {
   applyTheme(); syncSettingsUI(); route();
+  const declined = await initBackup();
   if (!azkar.length) {                                   // first launch: start from the default list
     try { azkar = await defaultAzkar(); saveAzkar(); } catch (e) { /* offline server */ }
   }
   renderCards();
+  backupReady = true;                                    // automatic backup starts only now (defaults never overwrite an old backup)
+  if (!declined) touch();                                // if the user said no, the old file stays until they change something
   $('#micBtn').disabled = true; setStatus('جارٍ تحميل النموذج…');
   try { await engine.init(); engineReady = true; $('#micBtn').disabled = false; setStatus('متوقف'); }
   catch (e) { console.error(e); setStatus('تعذّر تحميل نموذج التعرّف'); }

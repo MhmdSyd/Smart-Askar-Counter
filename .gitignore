@@ -28,6 +28,8 @@ node_modules/
 local.properties
 *.keystore
 *.jks
+# ...except the app's own signing key, so every build is signed the same way and updates install over the old app
+!mobile/signing/azkar.keystore
 
 # --- Editors / OS / misc ---
 .idea/

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="azkar_mic_channel">الميكروفون</string>
+    <string name="azkar_mic_title">عدّاد الأذكار</string>
+    <string name="azkar_mic_text">الميكروفون يعمل ويعدّ أذكارك. يتوقف تلقائياً بعد دقيقة بلا أذكار.</string>
+    <string name="azkar_mic_stop">إيقاف</string>
+</resources>

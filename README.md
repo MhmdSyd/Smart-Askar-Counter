@@ -89,10 +89,23 @@ git push origin v1.0.0     # the workflow attaches the APK to a GitHub Release
 
 > The CI build is **debug-signed** — ideal for personal use and testing. For Google Play, add a release keystore and build a signed bundle (`./gradlew bundleRelease`).
 
+### Keeping your counts (updates, reinstall, new phone)
+
+- **Updating the app keeps your data.** Every build is signed with the same key (`mobile/signing/azkar.keystore`), so a new APK installs *over* the old one without uninstalling. (Before v0.08 each CI build used a fresh random key, Android refused the update, and uninstalling wiped the counts.) **The first time you move from an older APK to this one you must uninstall once** — the old and new keys differ.
+- **Automatic backup file.** After every change the app writes `Documents/AzkarCounter/azkar-backup.json` on the phone. On the first launch after a reinstall it offers to restore it. Android 11+ may stop a reinstalled app from reading a file its previous install created — if no question appears, use the exported file below.
+- **Export / import.** *Settings → النسخ الاحتياطي* → *تصدير* opens the share sheet (save to Files, Drive, WhatsApp, e-mail…); on the other phone use *استيراد من ملف*. The file is plain JSON with your azkar, counts, learned corrections and settings.
+
+> The signing key and its password are in the repository on purpose, so every build is signed identically. That is fine for a personal app; for Google Play use your own private key.
+
 ### Good to know
 
 - **Size & speed.** The APK = model files + ~12 MB runtime. Recognition runs on the phone's CPU (single-threaded WebAssembly), so each phrase takes longer than on a PC server; how much longer depends on the phone. A short pause between repetitions keeps the queue short.
-- **Foreground only.** Android pauses microphone capture when the app is in the background or the screen is off. Keep the app open while reciting.
+- **Screen on / screen off while listening.** *Settings → الميكروفون → إبقاء الشاشة مفتوحة أثناء الاستماع* (default **ON**).
+  - **ON** — the screen never turns off while the microphone is open (it goes back to normal as soon as the microphone closes).
+  - **OFF** — the screen may turn off, but the microphone keeps capturing and counting: while it is open the app runs a *foreground service* (type microphone) with a wake lock and shows a small **"microphone is on"** notification with a **إيقاف** button.
+  - In both modes the microphone **turns itself off after 1 minute without a counted dhikr** (every counted dhikr restarts the minute), which also releases the service, the wake lock and the notification.
+  - Android 13+ asks once for the notification permission; if you refuse, everything still works, only the notification is hidden. Some phones (Xiaomi, Huawei, Samsung…) have aggressive battery savers — if counting stops with the screen off, set the app's battery usage to *Unrestricted*.
+  - In a normal browser the switch uses the *Screen Wake Lock* API (screen stays on; there is no screen-off listening in a browser).
 - **App icon & splash.** Generated from `mobile/resources/logo-source.jpg` (see [Branding](#-branding)).
 
 ### Build it yourself
@@ -214,6 +227,8 @@ Replace `logo-source.jpg` with your own artwork (square, centred on a plain ligh
 .
 ├── web/                          the app UI — shared by Android and the browser (no build step)
 │   ├── index.html · style.css · app.js
+│   ├── backup.js                 automatic backup file, export / import of azkar + counts
+│   ├── awake.js                  keep-screen-on setting + bridge to the native microphone service
 │   ├── matcher.js                Arabic normalisation + fuzzy matching  (JS twin of server/azkar.py)
 │   ├── engine.js                 LocalEngine (on-device ONNX) and RemoteEngine (server)
 │   ├── worklet.js                AudioWorklet that captures mic samples
@@ -224,6 +239,10 @@ Replace `logo-source.jpg` with your own artwork (square, centred on a plain ligh
 │   │   ├── prepare-web.js        assembles www/: UI + onnxruntime-web + tokenizer + fonts + model
 │   │   ├── setup-android.js      creates the Android project, permissions, icons, splash, sync
 │   │   └── make_icons.py         generates icons/splash from the logo
+│   ├── native/                   Android code copied in by setup-android.js (the android/ folder is regenerated every build)
+│   │   ├── java/                 MainActivity (registers the plugin) · AzkarMicPlugin · AzkarMicService (foreground service + wake lock)
+│   │   └── res/                  notification text + icon
+│   ├── signing/azkar.keystore    fixed signing key (updates install over the old app)
 │   ├── resources/                logo source + generated Android icons & splash
 │   └── tests/                    parity tests + offline end-to-end browser test
 ├── server/                       optional FastAPI backend
@@ -260,6 +279,13 @@ npm test
 ```bash
 pip install playwright && playwright install chromium
 python mobile/tests/browser_e2e.py
+```
+
+**Keep screen on / screen-off listening** (headless Chromium, fake microphone and a fake native plugin): the setting is saved, the native calls are made at the right moments, the microphone turns itself off after 1 minute without a dhikr, a counted dhikr restarts the minute, a native failure never breaks the microphone.
+
+```bash
+python mobile/tests/keepawake_e2e.py
+cd mobile && npm run android:setup && npm run android:check   # the generated Android project: permissions, service, plugin
 ```
 
 CI runs all of this on every push. The tests use synthetic models so they run anywhere; **real-model accuracy and speed depend on your phone and voice**, so try the APK and tune the thresholds.
