@@ -8,7 +8,7 @@ const $ = (s) => document.querySelector(s);
 const LOCAL = window.AZKAR_ENGINE === 'local';       // Android app / offline build
 
 // ================= State (everything lives on the device) =================
-const DEFAULTS = { theme: 'auto', sens: 5, rescore: true, rmin: -2, rmar: 0.7, cols: 2, server: '', keepAwake: true };
+const DEFAULTS = { theme: 'auto', sens: 5, rescore: true, keepAwake: true, rmin: -2, rmar: 0.7, cols: 2, server: '' };
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
 let settings = { ...DEFAULTS, ...read('azkar_settings', {}) };
 let counts = read('azkar_counts', {});
@@ -193,10 +193,7 @@ function syncSettingsUI() {
   $('#rmin').value = settings.rmin; $('#rminV').textContent = (+settings.rmin).toFixed(1);
   $('#rmar').value = settings.rmar; $('#rmarV').textContent = (+settings.rmar).toFixed(1);
   $('#swRescore').setAttribute('aria-checked', String(settings.rescore));
-  $('#swKeepAwake').setAttribute('aria-checked', String(settings.keepAwake));
-  $('#keepAwakeHint').textContent = settings.keepAwake
-    ? 'الشاشة لا تنطفئ طالما الميكروفون يعمل. يتوقف الميكروفون تلقائياً بعد دقيقة بلا أذكار.'
-    : 'يمكن للشاشة أن تنطفئ، ويستمر الميكروفون في الالتقاط والعدّ حتى يتوقف تلقائياً بعد دقيقة بلا أذكار.';
+  $('#swAwake').setAttribute('aria-checked', String(settings.keepAwake));
   for (const id of ['rmin', 'rmar']) $('#' + id).disabled = !settings.rescore;
   $('#aliasCount').textContent = Object.values(aliases).reduce((a, l) => a + l.length, 0);
   $('#azkarCount').textContent = azkar.length;
@@ -210,7 +207,7 @@ $('#sens').oninput = (e) => set('sens', +e.target.value);
 $('#rmin').oninput = (e) => set('rmin', +e.target.value);
 $('#rmar').oninput = (e) => set('rmar', +e.target.value);
 $('#swRescore').onclick = () => set('rescore', !settings.rescore);
-$('#swKeepAwake').onclick = () => { set('keepAwake', !settings.keepAwake); if (listening) AzkarAwake.setKeepScreenOn(settings.keepAwake); };
+$('#swAwake').onclick = () => { set('keepAwake', !settings.keepAwake); applyKeepAwake(); };
 $('#secServer').hidden = LOCAL;                       // the offline app has no server
 $('#server').onchange = (e) => { set('server', e.target.value.trim()); testServer(); };
 $('#serverTest').onclick = () => testServer();
@@ -345,7 +342,6 @@ function pushPreroll(c) {
 }
 
 function onChunk(raw) {
-  checkIdle(); if (!listening) return;
   const c = resample(raw); if (!c.length) return;
   let sum = 0; for (let i = 0; i < c.length; i++) sum += c[i] * c[i];
   const rms = Math.sqrt(sum / c.length);
@@ -405,7 +401,6 @@ async function startListening() {
   } catch (e) { setStatus('تعذّر الوصول للميكروفون — اسمح بالإذن'); return; }
   ctx = new AudioContext();
   await ctx.audioWorklet.addModule('worklet.js');
-  ctx.onstatechange = () => { if (listening && ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {}); };
   const src = ctx.createMediaStreamSource(stream);
   node = new AudioWorkletNode(ctx, 'capture');
   node.port.onmessage = (e) => onChunk(e.data);
@@ -413,37 +408,39 @@ async function startListening() {
   src.connect(node); node.connect(mute); mute.connect(ctx.destination);
   listening = true; $('#micBtn').classList.add('on'); $('#micBtn').setAttribute('aria-label', 'إيقاف الاستماع');
   setStatus('جاهز — تحدّث');
-  // Auto-stop: if no new dhikr is counted for IDLE_STOP_MS, turn the mic off (see checkIdle).
+  // Auto-stop: if no new dhikr is counted for IDLE_STOP_MS, turn the mic off.
+  // Waits while a recognition is still running, since it may still add a count.
   lastCountAt = Date.now();
   clearInterval(idleTimer);
   idleTimer = setInterval(checkIdle, 1000);
-  AzkarAwake.begin(settings.keepAwake);                  // foreground service + wake lock (+ keep screen on if the setting is ON)
+  // Keep recording with the screen off / app in background (Android foreground service) and,
+  // if the user wants, keep the screen lit while the mic is on.
+  AzkarNative.startMic();
+  applyKeepAwake();
 }
 
-// Turns the mic off when the total count hasn't grown for IDLE_STOP_MS. Waits while a recognition is still
-// running, since it may still add a count. It is called from a timer, from every audio chunk and when the app
-// comes back to the front, because timers can be slowed down by Android while the screen is off.
 function checkIdle() {
   if (!listening || pending > 0) return;
   if (Date.now() - lastCountAt >= IDLE_STOP_MS) { stopListening(); setStatus('توقف الميكروفون تلقائياً'); }
 }
+const applyKeepAwake = () => AzkarNative.keepScreenOn(listening && settings.keepAwake);
+// timers can be throttled while the screen is off: re-check as soon as we are visible again, and wake a suspended audio engine
+document.addEventListener('visibilitychange', () => {
+  if (!listening) return;
+  checkIdle();
+  if (listening && ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+});
 
 function stopListening() {
   clearInterval(idleTimer); idleTimer = null;
-  AzkarAwake.end();
   listening = false; speaking = false; buf = []; bufLen = 0; preroll = []; prerollLen = 0;
   if (stream) stream.getTracks().forEach((t) => t.stop());
   if (ctx) ctx.close();
+  AzkarNative.stopMic(); AzkarNative.keepScreenOn(false);
   $('#micBtn').classList.remove('on'); $('#micBtn').setAttribute('aria-label', 'ابدأ الاستماع');
   $('#levelBar').style.width = '0'; setStatus('متوقف');
 }
 $('#micBtn').onclick = () => (listening ? stopListening() : startListening());
-AzkarAwake.onStopRequested(() => { if (listening) { stopListening(); setStatus('أُوقف الميكروفون من الإشعار'); } });
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden || !listening) return;
-  checkIdle();
-  if (listening && ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
-});
 
 // ================= Init =================
 async function start() {

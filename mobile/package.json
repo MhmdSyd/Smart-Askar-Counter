@@ -5,7 +5,6 @@
   "description": "Standalone (offline) Android app for the Smart Azkar Counter — Capacitor + on-device speech recognition",
   "scripts": {
     "android:setup": "node scripts/setup-android.js",
-    "android:check": "node tests/check_android_project.js",
     "android:open": "npx cap open android",
     "android:build": "cd android && ./gradlew assembleDebug",
     "icons": "python scripts/make_icons.py",

@@ -25,30 +25,28 @@ const PERMS = [
   // backup file in Documents/AzkarCounter (older Android versions need the storage permission)
   ['android.permission.READ_EXTERNAL_STORAGE', ' android:maxSdkVersion="32"'],
   ['android.permission.WRITE_EXTERNAL_STORAGE', ' android:maxSdkVersion="29"'],
-  // keep listening (and counting) with the screen off: foreground service of type "microphone" + wake lock
+  // keep listening with the screen off: microphone foreground service + notification + CPU wake lock
   ['android.permission.FOREGROUND_SERVICE', ''],
   ['android.permission.FOREGROUND_SERVICE_MICROPHONE', ''],
+  ['android.permission.POST_NOTIFICATIONS', ''],
   ['android.permission.WAKE_LOCK', ''],
-  ['android.permission.POST_NOTIFICATIONS', ''],     // Android 13+: shows the "microphone is on" notification
 ];
 for (const [perm, extra] of PERMS) {
   if (!xml.includes(perm)) xml = xml.replace('</manifest>', `    <uses-permission android:name="${perm}"${extra} />\n</manifest>`);
 }
-// the microphone foreground service (native/java/AzkarMicService.java)
-if (!xml.includes('.AzkarMicService')) {
-  xml = xml.replace('</application>',
-    '    <service android:name=".AzkarMicService" android:exported="false" android:foregroundServiceType="microphone" android:stopWithTask="true" />\n    </application>');
-}
 // Android 10 only: let the app use plain file paths in shared storage
 if (!xml.includes('requestLegacyExternalStorage')) xml = xml.replace('<application', '<application android:requestLegacyExternalStorage="true"');
+if (!xml.includes('MicForegroundService')) {
+  xml = xml.replace('</application>',
+    '    <service android:name=".MicForegroundService" android:exported="false" android:foregroundServiceType="microphone" />\n    </application>');
+}
 fs.writeFileSync(manifestPath, xml);
 
-// --- native code: MainActivity (registers the plugin), AzkarMicPlugin, AzkarMicService + their strings / icon ---
-const appId = JSON.parse(fs.readFileSync(path.join(root, 'capacitor.config.json'), 'utf8')).appId;
-const javaDir = path.join(root, 'android/app/src/main/java', ...appId.split('.'));
-fs.mkdirSync(javaDir, { recursive: true });
-for (const f of fs.readdirSync(path.join(root, 'native/java'))) fs.copyFileSync(path.join(root, 'native/java', f), path.join(javaDir, f));
-fs.cpSync(path.join(root, 'native/res'), res, { recursive: true, force: true });
+// --- native code: MainActivity + AzkarNative plugin (screen-on, microphone service) ---
+const javaDst = path.join(root, 'android/app/src/main/java/com/azkar/counter');
+fs.mkdirSync(javaDst, { recursive: true });
+fs.cpSync(path.join(root, 'native/android/java'), javaDst, { recursive: true, force: true });
+fs.cpSync(path.join(root, 'native/android/res'), res, { recursive: true, force: true });
 
 // --- signing: the SAME key on every build, so a new APK installs over the old app and keeps its data ---
 // (a CI runner otherwise creates a brand-new debug key each time, Android refuses the update,

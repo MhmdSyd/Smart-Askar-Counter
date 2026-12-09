@@ -57,10 +57,10 @@
         <input id="sens" type="range" min="1" max="10" step="1">
         <span class="hint">ارفعها إن لم يلتقط صوتك الخافت، وأخفضها إن تأثر بالضوضاء.</span>
       </div>
-      <div class="swrow"><span>إبقاء الشاشة مفتوحة أثناء الاستماع</span>
-        <button id="swKeepAwake" class="switch" role="switch" aria-checked="true" aria-label="إبقاء الشاشة مفتوحة أثناء الاستماع"><i></i></button>
+      <div class="swrow"><span>إبقاء الشاشة مضاءة أثناء عمل الميكروفون</span>
+        <button id="swAwake" class="switch" role="switch" aria-checked="true" aria-label="إبقاء الشاشة مضاءة أثناء عمل الميكروفون"><i></i></button>
       </div>
-      <span class="hint" id="keepAwakeHint"></span>
+      <span class="hint">عند الإيقاف يمكن للشاشة أن تنطفئ ويستمر الميكروفون في العدّ، ويتوقف تلقائياً إن لم يُحتسب ذكر جديد لمدة دقيقة.</span>
     </section>
 
     <section class="sec"><h2>التعرّف الذكي</h2>
@@ -124,8 +124,8 @@
 <script src="config.js"></script>
 <script src="matcher.js"></script>
 <script src="engine.js"></script>
+<script src="native.js"></script>
 <script src="backup.js"></script>
-<script src="awake.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

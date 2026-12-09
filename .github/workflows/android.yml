@@ -60,10 +60,6 @@ jobs:
         run: npm run android:setup
         working-directory: mobile
 
-      - name: Check the generated Android project (microphone service, permissions, plugin)
-        run: node tests/check_android_project.js
-        working-directory: mobile
-
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build APK

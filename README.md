@@ -100,12 +100,8 @@ git push origin v1.0.0     # the workflow attaches the APK to a GitHub Release
 ### Good to know
 
 - **Size & speed.** The APK = model files + ~12 MB runtime. Recognition runs on the phone's CPU (single-threaded WebAssembly), so each phrase takes longer than on a PC server; how much longer depends on the phone. A short pause between repetitions keeps the queue short.
-- **Screen on / screen off while listening.** *Settings → الميكروفون → إبقاء الشاشة مفتوحة أثناء الاستماع* (default **ON**).
-  - **ON** — the screen never turns off while the microphone is open (it goes back to normal as soon as the microphone closes).
-  - **OFF** — the screen may turn off, but the microphone keeps capturing and counting: while it is open the app runs a *foreground service* (type microphone) with a wake lock and shows a small **"microphone is on"** notification with a **إيقاف** button.
-  - In both modes the microphone **turns itself off after 1 minute without a counted dhikr** (every counted dhikr restarts the minute), which also releases the service, the wake lock and the notification.
-  - Android 13+ asks once for the notification permission; if you refuse, everything still works, only the notification is hidden. Some phones (Xiaomi, Huawei, Samsung…) have aggressive battery savers — if counting stops with the screen off, set the app's battery usage to *Unrestricted*.
-  - In a normal browser the switch uses the *Screen Wake Lock* API (screen stays on; there is no screen-off listening in a browser).
+- **Screen and background.** *Settings → الميكروفون → إبقاء الشاشة مضاءة* keeps the screen lit while the mic is on. With the switch off the screen can turn off and the app keeps listening through a microphone foreground service (a small "الميكروفون يستمع" notification is shown while it runs; Android 13+ asks once to allow notifications).
+- **Auto-stop.** If no new dhikr is counted for 1 minute the mic turns itself off (constant `IDLE_STOP_MS` in `web/app.js`).
 - **App icon & splash.** Generated from `mobile/resources/logo-source.jpg` (see [Branding](#-branding)).
 
 ### Build it yourself
@@ -227,8 +223,8 @@ Replace `logo-source.jpg` with your own artwork (square, centred on a plain ligh
 .
 ├── web/                          the app UI — shared by Android and the browser (no build step)
 │   ├── index.html · style.css · app.js
+│   ├── native.js                 bridge to the Android plugin (screen on, microphone service)
 │   ├── backup.js                 automatic backup file, export / import of azkar + counts
-│   ├── awake.js                  keep-screen-on setting + bridge to the native microphone service
 │   ├── matcher.js                Arabic normalisation + fuzzy matching  (JS twin of server/azkar.py)
 │   ├── engine.js                 LocalEngine (on-device ONNX) and RemoteEngine (server)
 │   ├── worklet.js                AudioWorklet that captures mic samples
@@ -239,9 +235,7 @@ Replace `logo-source.jpg` with your own artwork (square, centred on a plain ligh
 │   │   ├── prepare-web.js        assembles www/: UI + onnxruntime-web + tokenizer + fonts + model
 │   │   ├── setup-android.js      creates the Android project, permissions, icons, splash, sync
 │   │   └── make_icons.py         generates icons/splash from the logo
-│   ├── native/                   Android code copied in by setup-android.js (the android/ folder is regenerated every build)
-│   │   ├── java/                 MainActivity (registers the plugin) · AzkarMicPlugin · AzkarMicService (foreground service + wake lock)
-│   │   └── res/                  notification text + icon
+│   ├── native/android/           Java for the app: MainActivity, AzkarNative plugin, microphone service
 │   ├── signing/azkar.keystore    fixed signing key (updates install over the old app)
 │   ├── resources/                logo source + generated Android icons & splash
 │   └── tests/                    parity tests + offline end-to-end browser test
@@ -281,13 +275,6 @@ pip install playwright && playwright install chromium
 python mobile/tests/browser_e2e.py
 ```
 
-**Keep screen on / screen-off listening** (headless Chromium, fake microphone and a fake native plugin): the setting is saved, the native calls are made at the right moments, the microphone turns itself off after 1 minute without a dhikr, a counted dhikr restarts the minute, a native failure never breaks the microphone.
-
-```bash
-python mobile/tests/keepawake_e2e.py
-cd mobile && npm run android:setup && npm run android:check   # the generated Android project: permissions, service, plugin
-```
-
 CI runs all of this on every push. The tests use synthetic models so they run anywhere; **real-model accuracy and speed depend on your phone and voice**, so try the APK and tune the thresholds.
 
 ---
@@ -319,7 +306,6 @@ CI runs all of this on every push. The tests use synthetic models so they run an
 - [ ] Daily history, streaks and goals
 - [ ] Export / import your azkar and counts
 - [ ] Faster on-device inference (native ONNX Runtime plugin / multi-threading)
-- [ ] Background counting with a foreground service
 - [ ] Release-signed builds and Play Store listing
 
 Ideas and pull requests are welcome.
