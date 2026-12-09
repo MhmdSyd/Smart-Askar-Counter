@@ -6,7 +6,7 @@ import numpy as np
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -16,6 +16,7 @@ from azkar import AZKAR, ALIASES, match_azkar, scoring_variants, add_alias, remo
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DEBUG_DIR = os.path.join(BASE, "debug")
+WEB_DIR = os.path.join(BASE, "..", "web")
 
 # --- tuning knobs (override with environment variables) ---
 RESCORE = os.environ.get("RESCORE", "1") == "1"            # closed-vocabulary fallback
@@ -36,6 +37,7 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
 @app.get("/api/azkar")
@@ -130,9 +132,5 @@ def delete_alias(a: AliasIn):
     return {"ok": remove_alias(a.id, a.text)}
 
 
-app.mount("/static", StaticFiles(directory=os.path.join(BASE, "static")), name="static")
-
-
-@app.get("/")
-def index():
-    return FileResponse(os.path.join(BASE, "static", "index.html"))
+# Must be last: serves the web UI (index.html, app.js, ...) from /
+app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")

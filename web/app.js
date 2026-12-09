@@ -6,12 +6,13 @@ const PREROLL = Math.round(0.3 * TARGET_RATE);
 const $ = (s) => document.querySelector(s);
 
 // ================= State =================
-const DEFAULTS = { theme: 'auto', sens: 5, rescore: true, rmin: -2, rmar: 0.7, cols: 2 };
+const DEFAULTS = { theme: 'auto', sens: 5, rescore: true, rmin: -2, rmar: 0.7, cols: 2, server: '' };
 let settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('azkar_settings') || '{}') };
 let counts = JSON.parse(localStorage.getItem('azkar_counts') || '{}');
 let azkar = [];
 let lastMiss = null;
 
+const api = (p) => (settings.server || '').replace(/\/+$/, '') + p;
 const saveSettings = () => localStorage.setItem('azkar_settings', JSON.stringify(settings));
 const saveCounts = () => localStorage.setItem('azkar_counts', JSON.stringify(counts));
 const zname = (id) => (azkar.find((z) => z.id === id) || {}).text || id;
@@ -30,6 +31,10 @@ function renderCards() {
   wrap.className = 'cards cols-' + settings.cols;
   wrap.style.setProperty('--cols', settings.cols);
   wrap.innerHTML = '';
+  if (!azkar.length) {
+    wrap.innerHTML = '<div class="empty" style="grid-column:1/-1;text-align:center">تعذّر الاتصال بالخادم — اضبط العنوان من الإعدادات.</div>';
+    updateTotal(); return;
+  }
   for (const z of azkar) {
     const b = document.createElement('button');
     b.className = 'card'; b.id = 'card-' + z.id;
@@ -92,7 +97,7 @@ $('#fixBtn').onclick = () => {
     const p = document.createElement('div'); p.className = 'empty'; p.textContent = 'سمعتُ: ' + lastMiss;
     body.appendChild(p);
     for (const z of azkar) body.appendChild(optButton(z.text, '', async () => {
-      await fetch('/api/alias', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      await fetch(api('/api/alias'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: z.id, text: lastMiss }) });
       increment(z.id); lastMiss = null; $('#fixBtn').hidden = true; closeSheet();
     }));
@@ -104,6 +109,7 @@ function syncSettingsUI() {
   const seg = (sel, val) => document.querySelectorAll(sel + ' button')
     .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === String(val))));
   seg('#segTheme', settings.theme); seg('#segCols', settings.cols);
+  $('#server').value = settings.server || '';
   $('#sens').value = settings.sens; $('#sensV').textContent = settings.sens;
   $('#rmin').value = settings.rmin; $('#rminV').textContent = (+settings.rmin).toFixed(1);
   $('#rmar').value = settings.rmar; $('#rmarV').textContent = (+settings.rmar).toFixed(1);
@@ -118,6 +124,8 @@ $('#segCols').onclick = (e) => { const v = e.target.dataset.v; if (v) { set('col
 $('#sens').oninput = (e) => set('sens', +e.target.value);
 $('#rmin').oninput = (e) => set('rmin', +e.target.value);
 $('#rmar').oninput = (e) => set('rmar', +e.target.value);
+$('#server').onchange = (e) => { set('server', e.target.value.trim()); loadAzkar(); };
+$('#serverTest').onclick = () => loadAzkar();
 $('#swRescore').onclick = () => set('rescore', !settings.rescore);
 
 $('#rowResetAll').onclick = () => {
@@ -131,7 +139,8 @@ $('#rowResetOne').onclick = () => openSheet('تصفير أي ذكر؟', (body) =
 });
 
 async function loadAliases() {
-  const data = await (await fetch('/api/aliases')).json();
+  let data = {};
+  try { data = await (await fetch(api('/api/aliases'))).json(); } catch (e) { /* server offline */ }
   $('#aliasCount').textContent = Object.values(data).reduce((a, l) => a + l.length, 0);
   return data;
 }
@@ -148,7 +157,7 @@ $('#rowAliases').onclick = async () => {
         const del = document.createElement('button');
         del.className = 'opt del'; del.textContent = 'حذف'; del.setAttribute('aria-label', 'حذف التصحيح ' + t);
         del.onclick = async () => {
-          await fetch('/api/alias/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          await fetch(api('/api/alias/delete'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ id, text: t }) });
           render();
         };
@@ -235,7 +244,7 @@ function enqueue(pcm) {
 async function send(pcm) {
   const q = new URLSearchParams({ rescore: settings.rescore ? 1 : 0, rmin: settings.rmin, rmar: settings.rmar });
   try {
-    const r = await fetch('/api/transcribe?' + q, { method: 'POST',
+    const r = await fetch(api('/api/transcribe?' + q), { method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' }, body: pcm.buffer });
     const data = await r.json();
     $('#heard').textContent = data.text || '\u00a0';
@@ -253,7 +262,7 @@ async function startListening() {
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: true } });
   } catch (e) { setStatus('تعذّر الوصول للميكروفون — اسمح بالإذن'); return; }
   ctx = new AudioContext();
-  await ctx.audioWorklet.addModule('/static/worklet.js');
+  await ctx.audioWorklet.addModule('worklet.js');
   const src = ctx.createMediaStreamSource(stream);
   node = new AudioWorkletNode(ctx, 'capture');
   node.port.onmessage = (e) => onChunk(e.data);
@@ -272,6 +281,21 @@ function stopListening() {
 }
 $('#micBtn').onclick = () => (listening ? stopListening() : startListening());
 
+// ================= Load the azkar list (cached for offline start) =================
+async function loadAzkar() {
+  let ok = true;
+  try {
+    const r = await fetch(api('/api/azkar'));
+    azkar = await r.json();
+    localStorage.setItem('azkar_list', JSON.stringify(azkar));
+  } catch (e) {
+    ok = false;
+    azkar = JSON.parse(localStorage.getItem('azkar_list') || '[]');
+  }
+  $('#serverStatus').textContent = ok ? 'متصل ✓' : 'تعذّر الاتصال';
+  renderCards();
+}
+
 // ================= Init =================
 applyTheme(); syncSettingsUI(); route();
-fetch('/api/azkar').then((r) => r.json()).then((list) => { azkar = list; renderCards(); });
+loadAzkar();

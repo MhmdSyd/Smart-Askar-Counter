@@ -6,7 +6,7 @@
   <title>عدّاد الأذكار</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="app">
@@ -79,6 +79,15 @@
       <div class="seg" id="segCols"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div>
     </section>
 
+    <section class="sec"><h2>الخادم</h2>
+      <div class="slider">
+        <label for="server"><span>عنوان الخادم</span></label>
+        <input id="server" class="text" type="url" inputmode="url" dir="ltr" placeholder="http://192.168.1.10:8000" autocomplete="off">
+        <span class="hint">اتركه فارغاً عند فتح التطبيق من المتصفح عبر نفس الخادم. في تطبيق أندرويد اكتب عنوان الجهاز الذي يعمل عليه الخادم.</span>
+      </div>
+      <button id="serverTest" class="opt"><span>اختبار الاتصال</span><small id="serverStatus"></small></button>
+    </section>
+
     <section class="sec rows"><h2>البيانات</h2>
       <button id="rowAliases" class="row"><span>التصحيحات المتعلَّمة</span><span class="end"><em id="aliasCount">0</em><i class="chev"></i></span></button>
       <button id="rowResetOne" class="row"><span>تصفير ذكر واحد</span><span class="end"><i class="chev"></i></span></button>
@@ -97,6 +106,6 @@
   </div>
 </div>
 
-<script src="/static/app.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

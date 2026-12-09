@@ -89,3 +89,5 @@ em { font-style:normal; }
 .opt.del { border-color:var(--danger); color:var(--danger); width:auto; min-height:40px; }
 .close { min-height:48px; border:1px solid var(--line); border-radius:14px; background:transparent; margin-top:6px; }
 .empty { color:var(--muted); padding:8px 0; }
+
+.slider input.text { height:44px; padding:0 12px; border:1px solid var(--line); border-radius:12px; background:var(--card2); color:var(--text); font:inherit; }
