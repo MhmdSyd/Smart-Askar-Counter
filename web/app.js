@@ -2,6 +2,7 @@ const TARGET_RATE = 16000;
 const MAX_UTTERANCE = 5.5 * TARGET_RATE;
 const SILENCE_MS = 300;
 const MIN_SPEECH_MS = 250;
+const IDLE_STOP_MS = 60 * 1000;     // mic turns itself off if the total count doesn't grow for this long
 const PREROLL = Math.round(0.3 * TARGET_RATE);
 const $ = (s) => document.querySelector(s);
 const LOCAL = window.AZKAR_ENGINE === 'local';       // Android app / offline build
@@ -14,6 +15,7 @@ let counts = read('azkar_counts', {});
 let azkar = read('azkar_list', []);            // [{id, text, target}] — the user's own list
 let aliases = read('azkar_aliases', {});        // {id: [model spellings the user taught]}
 let lastMiss = null;
+let lastCountAt = Date.now(), idleTimer = null;
 
 const saveSettings = () => localStorage.setItem('azkar_settings', JSON.stringify(settings));
 const saveCounts = () => localStorage.setItem('azkar_counts', JSON.stringify(counts));
@@ -75,6 +77,7 @@ function increment(id) {
   const z = azkar.find((a) => a.id === id); if (!z) return;
   const before = counts[id] || 0;
   counts[id] = before + 1; saveCounts(); updateCard(z); updateTotal();
+  lastCountAt = Date.now();                                  // restarts the mic idle timer
   const el = document.getElementById('card-' + id);
   el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 350);
   if (before + 1 === z.target && navigator.vibrate) navigator.vibrate([120, 60, 120]);
@@ -337,9 +340,20 @@ async function startListening() {
   src.connect(node); node.connect(mute); mute.connect(ctx.destination);
   listening = true; $('#micBtn').classList.add('on'); $('#micBtn').setAttribute('aria-label', 'إيقاف الاستماع');
   setStatus('جاهز — تحدّث');
+  // Auto-stop: if no new dhikr is counted for IDLE_STOP_MS, turn the mic off.
+  // Waits while a recognition is still running, since it may still add a count.
+  lastCountAt = Date.now();
+  clearInterval(idleTimer);
+  idleTimer = setInterval(() => {
+    if (!listening || pending > 0) return;
+    if (Date.now() - lastCountAt >= IDLE_STOP_MS) {
+      stopListening(); setStatus('توقف الميكروفون تلقائياً — لا يوجد ذكر جديد');
+    }
+  }, 1000);
 }
 
 function stopListening() {
+  clearInterval(idleTimer); idleTimer = null;
   listening = false; speaking = false; buf = []; bufLen = 0; preroll = []; prerollLen = 0;
   if (stream) stream.getTracks().forEach((t) => t.stop());
   if (ctx) ctx.close();
