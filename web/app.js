@@ -415,7 +415,7 @@ async function startListening() {
   idleTimer = setInterval(checkIdle, 1000);
   // Keep recording with the screen off / app in background (Android foreground service) and,
   // if the user wants, keep the screen lit while the mic is on.
-  AzkarNative.startMic();
+  AzkarNative.startMic().then((ok) => { if (!ok && AzkarNative.isNative()) setStatus('تعذّر تشغيل خدمة الخلفية — أبقِ الشاشة مضاءة'); });
   applyKeepAwake();
 }
 

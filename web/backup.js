@@ -61,7 +61,8 @@
   // ---------- native (Capacitor) helpers ----------
   const cap = () => root.Capacitor;
   const isNative = () => { try { return !!(cap() && cap().isNativePlatform && cap().isNativePlatform()); } catch (e) { return false; } };
-  const plugin = (name) => cap().registerPlugin(name);
+  // The native bridge exposes nativePromise(); registerPlugin() only exists when Capacitor's JS bundle is loaded (it is not).
+  const plugin = (name) => new Proxy({}, { get: (_, method) => (opts) => cap().nativePromise(name, String(method), opts || {}) });
 
   // ---------- automatic backup ----------
   let timer = null, pendingGetState = null, lastSavedAt = null;

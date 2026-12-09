@@ -4,7 +4,8 @@
 (function (root) {
   const cap = () => root.Capacitor;
   const isNative = () => { try { return !!(cap() && cap().isNativePlatform && cap().isNativePlatform()); } catch (e) { return false; } };
-  const plugin = () => cap().registerPlugin('AzkarNative');
+  // nativePromise() is what the injected native bridge provides (registerPlugin() is not available without Capacitor's JS bundle)
+  const plugin = () => ((name) => new Proxy({}, { get: (_, method) => (opts) => cap().nativePromise(name, String(method), opts || {}) }))('AzkarNative');
   let wakeLock = null, wantAwake = false;
 
   async function keepScreenOn(on) {

@@ -8,11 +8,11 @@ from playwright.sync_api import sync_playwright
 
 WEB = os.path.join(os.path.dirname(__file__), '..', '..', 'web')
 FAKE = """
-window.Capacitor = { isNativePlatform: () => true, registerPlugin: (name) => name === 'AzkarNative'
-  ? { keepScreenOn: async (o) => { await window.native_call('keepScreenOn:' + o.enabled); },
-      startMic: async () => { await window.native_call('startMic'); },
-      stopMic: async () => { await window.native_call('stopMic'); } }
-  : { readFile: async () => { throw new Error('none'); }, writeFile: async () => ({}), getUri: async () => ({ uri: '' }), share: async () => ({}) } };
+// like the real Android bridge: only nativePromise() exists (no registerPlugin)
+window.Capacitor = { isNativePlatform: () => true, nativePromise: async (plugin, method, o) => {
+  if (plugin === 'AzkarNative') { await window.native_call(method + (method === 'keepScreenOn' ? ':' + o.enabled : '')); return {}; }
+  if (method === 'readFile') throw new Error('none');
+  return { uri: '' }; } };
 """
 checks = []
 def check(name, ok, extra=''):

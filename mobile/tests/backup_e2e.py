@@ -10,14 +10,17 @@ WEB = os.path.join(os.path.dirname(__file__), '..', '..', 'web')
 AUTO = 'DOCUMENTS/AzkarCounter/azkar-backup.json'
 
 FAKE_CAPACITOR = """
+// like the real Android bridge: only nativePromise() exists (no registerPlugin)
 window.Capacitor = {
   isNativePlatform: () => true,
-  registerPlugin: (name) => name === 'Filesystem' ? {
-    writeFile: async (o) => { await window.fs_write(o.directory + '/' + o.path, o.data); return { uri: 'file:///fake/' + o.path }; },
-    readFile: async (o) => { const d = await window.fs_read(o.directory + '/' + o.path);
-                             if (d === null) throw new Error('File does not exist'); return { data: d }; },
-    getUri: async (o) => ({ uri: 'file:///fake/' + o.directory + '/' + o.path }),
-  } : { share: async (o) => { await window.fs_share(JSON.stringify(o)); return {}; } },
+  nativePromise: async (plugin, method, o) => {
+    if (plugin === 'Filesystem' && method === 'writeFile') { await window.fs_write(o.directory + '/' + o.path, o.data); return { uri: 'file:///fake/' + o.path }; }
+    if (plugin === 'Filesystem' && method === 'readFile') { const d = await window.fs_read(o.directory + '/' + o.path);
+                             if (d === null) throw new Error('File does not exist'); return { data: d }; }
+    if (plugin === 'Filesystem' && method === 'getUri') return { uri: 'file:///fake/' + o.directory + '/' + o.path };
+    if (plugin === 'Share' && method === 'share') { await window.fs_share(JSON.stringify(o)); return {}; }
+    throw new Error('unexpected native call ' + plugin + '.' + method);
+  },
 };
 """
 
