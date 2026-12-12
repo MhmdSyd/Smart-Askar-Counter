@@ -315,8 +315,11 @@ function route() {
   if (s) syncSettingsUI();
   window.scrollTo(0, 0);
 }
-$('#openSettings').onclick = () => { location.hash = 'settings'; };
-$('#backBtn').onclick = () => { location.hash = ''; };
+// The Android back button walks the WebView history (see MainActivity), so the in-app arrow must
+// undo the "open settings" step instead of adding a new history entry on top of it.
+let cameFromMain = false;
+$('#openSettings').onclick = () => { cameFromMain = true; location.hash = 'settings'; };
+$('#backBtn').onclick = () => { if (cameFromMain) { cameFromMain = false; history.back(); } else location.hash = ''; };
 addEventListener('hashchange', () => { closeSheet(); route(); });
 
 // ================= Audio capture + VAD =================
